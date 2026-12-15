@@ -1,0 +1,288 @@
+name: docmost
+tags:
+- user
+description: Open-source collaborative wiki and documentation tool with real-time editing, spaces, comments, permissions, history and search.
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: 0.6.8
+  dbaas:
+    from_version: 2.2.4
+  ecosystem_realm:
+    from_version: 0.6.8
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  pg18:
+    element: $dbaas
+    kind: resource
+    link: $dbaas.types.postgres.versions.$pg18
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    link: $core.vs.variables.$realm_ingress_ipv4
+    kind: resource
+resources:
+  $core.compute.nodes:
+    docmost_node:
+      name: docmost
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $docmost.imports.$var_default_cores:value
+      ram: $docmost.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 12
+          image: "{{ images.docmost }}"
+          label: root
+        - size: $core.vs.variables.$docmost_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    docmost_realm_ingress_ipv4:
+      name: docmost_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    docmost_realm_public_scheme:
+      name: docmost_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    docmost_realm_public_record:
+      name: docmost_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags:
+      - user
+    docmost_data_disk_size:
+      name: docmost_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    docmost_realm_ingress_ipv4:
+      name: docmost_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$docmost_realm_ingress_ipv4:uuid
+      value: $docmost.imports.$var_realm_ingress_ipv4:value
+    docmost_realm_public_scheme:
+      name: docmost_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$docmost_realm_public_scheme:uuid
+      value: https
+    docmost_realm_public_record:
+      name: docmost_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$docmost_realm_public_record:uuid
+      value: docmost
+    docmost_data_disk_size:
+      name: docmost data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 10
+      variable: $core.vs.variables.$docmost_data_disk_size:uuid
+  $core.config.configs:
+    docmost_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/docmost/docmost.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$docmost_node:uuid
+      owner: root
+      group: app
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_docmost-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # HTTP port the server listens on (host is always 0.0.0.0).
+          PORT=3000
+          # External domain to publish the wiki on; null means only the realm address serves it.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # Public base URL the browser uses: the address the realm publishes, taken from EXORDOS_PUBLIC_URL below (expanded when run.sh sources this file).
+          # Must stay 'production': schema migrations run on boot only in production mode.
+          NODE_ENV=production
+          # Node options; the official image sets --no-webstorage.
+          NODE_OPTIONS=--no-webstorage
+          # Attachment storage: local (persistent dir on this node), s3 or azure (needs the AWS_*/AZURE_* settings).
+          STORAGE_DRIVER=local
+          # How long a login session token stays valid.
+          JWT_TOKEN_EXPIRES_IN=90d
+          # Set true to stop the server fetching pasted links to build preview cards (outbound requests).
+          DISABLE_LINK_PREVIEWS=false
+          # How long after an edit a page version is saved to history (minimum 1m).
+          PAGE_HISTORY_INTERVAL=5m
+          # Maximum size of an imported file (e.g. Confluence/Notion import).
+          FILE_IMPORT_SIZE_LIMIT=200mb
+          # Maximum size of an uploaded attachment.
+          FILE_UPLOAD_SIZE_LIMIT=50mb
+          # Switched off (the plan's dependencies): Email (SMTP or Postmark).
+          # MAIL_DRIVER: left unset - off without it.
+          # Switched off (the plan's dependencies): Typesense search server.
+          # SEARCH_DRIVER: left unset - off without it.
+          # Switched off (the plan's dependencies): AI provider (OpenAI/Gemini/Ollama) for AI features.
+          # AI_DRIVER: left unset - off without it.
+          # Switched off (the plan's dependencies): ClickHouse event store.
+          # EVENT_STORE_DRIVER: left unset - off without it.
+          # Switched off (the plan's dependencies): Gotenberg PDF export service.
+          # GOTENBERG_URL: left unset - off without it.
+          # Switched off (the plan's dependencies): Telemetry and update check (tel.docmost.com, version.docmost.com, PostHog).
+          DISABLE_TELEMETRY=true
+          DISABLE_VERSION_CHECK=true
+          DATABASE_URL='postgresql://{$dbaas.types.postgres.instances.$docmost_postgres.users.$docmost_postgres_user:name}:{$core.secret.passwords.$docmost_postgres_password:value}@{$dbaas.types.postgres.instances.$docmost_postgres:join(ipsv4)}:5432/{$dbaas.types.postgres.instances.$docmost_postgres.databases.$docmost_postgres_db:name}'
+          REDIS_URL='redis://:{$core.secret.passwords.$docmost_redis_password:value}@127.0.0.1:6379/0'
+          APP_SECRET='{$core.secret.passwords.$docmost_secret_app_secret:value}'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$docmost_realm_public_scheme:value}://{$core.dns.domains.records.$docmost_dns:full_name}'
+          # Docmost's own base URL setting: the realm address, expanded by the shell that sources this file.
+          APP_URL="$EXORDOS_PUBLIC_URL"
+          "
+    docmost_redis_conf:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/redis/elementizer.conf
+      target:
+        kind: node
+        node: $core.compute.nodes.$docmost_node:uuid
+      owner: redis
+      group: redis
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl try-restart redis-server
+      body:
+        kind: text
+        content: |
+          f"
+          requirepass {$core.secret.passwords.$docmost_redis_password:value}
+          "
+  $core.em.services:
+    docmost_docmost:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: docmost-docmost
+      path: /usr/local/libexec/elementizer/docmost/run.sh apps/server node dist/main
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$docmost_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $docmost.imports.$core_lb.backend_pools:
+    docmost_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $docmost.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$docmost_node:default_network:ipv4
+        port: 3000
+        weight: 1
+  $core.dns.domains.records:
+    docmost_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: $core.vs.variables.$docmost_realm_public_record:value
+        address: $core.vs.variables.$docmost_realm_ingress_ipv4:value
+  $docmost.imports.$core_lb.vhosts:
+    docmost_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $docmost.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$docmost_dns:full_name
+      protocol: http
+      port: 80
+  $core.network.lb.$core_lb.vhosts.$docmost_http.routes:
+    docmost_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$docmost_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$docmost_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.secret.passwords:
+    docmost_redis_password:
+      name: docmost_redis_password
+      description: docmost redis password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    docmost_postgres_password:
+      name: docmost_postgres_password
+      description: docmost database password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    docmost_secret_app_secret:
+      name: docmost_secret_app_secret
+      description: docmost APP_SECRET
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+  $dbaas.types.postgres.instances:
+    docmost_postgres:
+      name: docmost-postgres
+      nodes_number: 1
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cpu: 1
+      ram: 1024
+      disk_size: 15
+      version: $docmost.imports.$pg18:uuid
+  $dbaas.types.postgres.instances.$docmost_postgres.users:
+    docmost_postgres_user:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: docmost_postgres_user
+      password: $core.secret.passwords.$docmost_postgres_password:value
+      instance: $dbaas.types.postgres.instances.$docmost_postgres:uuid
+  $dbaas.types.postgres.instances.$docmost_postgres.databases:
+    docmost_postgres_db:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: docmost_postgres_db
+      owner: $dbaas.types.postgres.instances.$docmost_postgres.users.$docmost_postgres_user:uuid
+      instance: $dbaas.types.postgres.instances.$docmost_postgres:uuid
+exports:
+  var_docmost_realm_ingress_ipv4:
+    link: $core.vs.variables.$docmost_realm_ingress_ipv4
+  var_docmost_realm_public_scheme:
+    link: $core.vs.variables.$docmost_realm_public_scheme
+  var_docmost_realm_public_record:
+    link: $core.vs.variables.$docmost_realm_public_record
+  elementizer_publication_pool_docmost_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$docmost_ui_pool

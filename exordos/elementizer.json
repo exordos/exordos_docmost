@@ -1,0 +1,302 @@
+{
+  "format": 1,
+  "element_name": "docmost",
+  "element_version": "0.98.1",
+  "plan": {
+    "element_description": "Open-source collaborative wiki and documentation tool with real-time editing, spaces, comments, permissions, history and search.",
+    "source_path": ".",
+    "variables": {
+      "PORT": {
+        "secret": false,
+        "default": "3000",
+        "description": "HTTP port the server listens on (host is always 0.0.0.0)."
+      },
+      "domain": {
+        "secret": false,
+        "default": null,
+        "description": "External domain to publish the wiki on; null means only the realm address serves it."
+      },
+      "APP_URL": {
+        "secret": false,
+        "default": null,
+        "description": "Public base URL the browser uses; set it to the address the realm publishes (EXORDOS_PUBLIC_URL). Unset falls back to http://localhost:PORT."
+      },
+      "NODE_ENV": {
+        "secret": false,
+        "default": "production",
+        "description": "Must stay 'production': schema migrations run on boot only in production mode."
+      },
+      "APP_SECRET": {
+        "secret": true,
+        "default": null,
+        "description": "Secret for signing tokens and sessions, minimum 32 characters (the app refuses the placeholder)."
+      },
+      "NODE_OPTIONS": {
+        "secret": false,
+        "default": "--no-webstorage",
+        "description": "Node options; the official image sets --no-webstorage."
+      },
+      "STORAGE_DRIVER": {
+        "secret": false,
+        "default": "local",
+        "description": "Attachment storage: local (persistent dir on this node), s3 or azure (needs the AWS_*/AZURE_* settings)."
+      },
+      "JWT_TOKEN_EXPIRES_IN": {
+        "secret": false,
+        "default": "90d",
+        "description": "How long a login session token stays valid."
+      },
+      "DISABLE_LINK_PREVIEWS": {
+        "secret": false,
+        "default": "false",
+        "description": "Set true to stop the server fetching pasted links to build preview cards (outbound requests)."
+      },
+      "PAGE_HISTORY_INTERVAL": {
+        "secret": false,
+        "default": "5m",
+        "description": "How long after an edit a page version is saved to history (minimum 1m)."
+      },
+      "FILE_IMPORT_SIZE_LIMIT": {
+        "secret": false,
+        "default": "200mb",
+        "description": "Maximum size of an imported file (e.g. Confluence/Notion import)."
+      },
+      "FILE_UPLOAD_SIZE_LIMIT": {
+        "secret": false,
+        "default": "50mb",
+        "description": "Maximum size of an uploaded attachment."
+      }
+    },
+    "dependencies": [
+      {
+        "env": {
+          "DATABASE_URL": "dsn"
+        },
+        "need": "PostgreSQL database",
+        "note": "Primary store (pages, users, history, search index); connected with kysely + postgres.js; schema migrations run automatically on boot in production.",
+        "class": "database",
+        "disable": [],
+        "element": "dbaas",
+        "fallback": "",
+        "provides": "postgres",
+        "required": true,
+        "satisfied_by": "catalog"
+      },
+      {
+        "env": {
+          "REDIS_URL": "url"
+        },
+        "need": "Redis",
+        "note": "BullMQ queues (workers run in-process), Keyv cache, Socket.IO adapter and collab pub/sub, all from the one process on this node. The app's own compose runs Redis with maxmemory-policy noeviction, which the fallback uses; 256 MB fits a single-node install.",
+        "class": "cache",
+        "disable": [],
+        "element": "",
+        "fallback": "redis",
+        "provides": "redis",
+        "required": true,
+        "satisfied_by": "fallback"
+      },
+      {
+        "env": {},
+        "need": "Email (SMTP or Postmark)",
+        "note": "Invites and password-reset mail; with MAIL_DRIVER unset the app uses the log driver and only logs the mail instead of sending it.",
+        "class": "email",
+        "disable": [
+          {
+            "name": "MAIL_DRIVER",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Typesense search server",
+        "note": "Optional external search backend; with SEARCH_DRIVER unset Docmost searches inside PostgreSQL.",
+        "class": "search",
+        "disable": [
+          {
+            "name": "SEARCH_DRIVER",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "AI provider (OpenAI/Gemini/Ollama) for AI features",
+        "note": "AI completion/embedding features; off while AI_DRIVER is unset.",
+        "class": "ai",
+        "disable": [
+          {
+            "name": "AI_DRIVER",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "ClickHouse event store",
+        "note": "Optional external event store; with EVENT_STORE_DRIVER unset events stay in PostgreSQL.",
+        "class": "database",
+        "disable": [
+          {
+            "name": "EVENT_STORE_DRIVER",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Gotenberg PDF export service",
+        "note": "Server-side PDF export; disabled while GOTENBERG_URL is unset.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "GOTENBERG_URL",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Telemetry and update check (tel.docmost.com, version.docmost.com, PostHog)",
+        "note": "Anonymized usage counts every 24h and a version check; switched off for a self-hosted install.",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "DISABLE_TELEMETRY",
+            "when": "run",
+            "value": "true"
+          },
+          {
+            "name": "DISABLE_VERSION_CHECK",
+            "when": "run",
+            "value": "true"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      }
+    ],
+    "services": [
+      {
+        "name": "docmost",
+        "root": false,
+        "ports": [
+          3000
+        ],
+        "command": "node dist/main",
+        "ui_port": 3000,
+        "workdir": "apps/server",
+        "root_reason": ""
+      }
+    ],
+    "setup": {
+      "guides": [
+        "node",
+        "nestjs",
+        "bullmq",
+        "vite"
+      ],
+      "runtime": "node26",
+      "state_dirs": [
+        {
+          "path": "/var/lib/docmost/storage",
+          "what": "File attachments and imported files (local storage driver; the app's hardcoded data/storage path is symlinked here because the repo dir is on the image disk)",
+          "owner": ""
+        }
+      ],
+      "static_root": "",
+      "build_runtimes": [],
+      "data_disk_size": 10,
+      "system_packages": [],
+      "install_commands": [
+        "printf 'enable-global-virtual-store=false\\n' > .npmrc && pnpm install --frozen-lockfile",
+        "NX_DAEMON=false pnpm build",
+        "CI=true pnpm install --frozen-lockfile --prod --filter '!./apps/client'",
+        "mkdir -p /var/lib/docmost/storage && ln -sfn /var/lib/docmost/storage data"
+      ],
+      "migrate_commands": []
+    }
+  },
+  "fingerprint": {
+    "files": {
+      ".env.example": "8b57b845677a420068ddf70e36003bdefd418a81c5986047531c4d78de95cd47",
+      ".github/workflows/release.yml": "344597fe59d266ac84d8d816ba77bd66d3e3f0c4a4f8cd2ee82be01df4b41c1d",
+      "Dockerfile": "1d99c57bc76ce6489239e0522d2e53f95f6e8698fb1ff3c4dcd3645610eaaa06",
+      "Dockerfile.hardened": "2e65ff80c79291acbd7851532a275080c593bd61aa16cb716797976506a940b4",
+      "apps/client/package.json": "38ef669b21bfb4369009686b1b3ecae0117ecbd09e28005ccde806408b309e98",
+      "apps/server/package.json": "89177df1cb7611e4fccbb622c8a1a3f6a8577c6f56200a5a775436cce516626e",
+      "docker-compose.yml": "02d17371a329841645264508c216c282de4240f87415a33154de237fb84e9edb",
+      "package.json": "7ae30a4f527acebb70296b30c9daa349ca04dfb032bcdc625f849fd6df77d573",
+      "packages/base-formula/package.json": "88e9abdf1cfbe98601d4225c350df1d45365c914d5bf0cf650c3278a064cf8c1",
+      "packages/editor-ext/package.json": "d7d0adccd5a54827b494e62fa96aca8840efb1fd26e6ca0df68406fe53ec04d5",
+      "pnpm-lock.yaml": "1b52fa59412b6fa7bb7027ea5f6f6d6ef63265d69fdba09de25e2bbf597632f7"
+    },
+    "settings": [
+      "ACCESS_OVERVIEW_TEST_DATABASE_URL",
+      "APP_URL",
+      "AWS_S3_MAX_SOCKETS",
+      "CLOUD",
+      "COLLAB_PORT",
+      "COLLAB_SHOW_STATS",
+      "DATABASE_URL",
+      "DEBUG_DB",
+      "DEBUG_MODE",
+      "DEV",
+      "DIAGRAM_TEST_DATABASE_URL",
+      "HOST",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "INTEGRATION_GITHUB_CLIENT_SECRET",
+      "INTEGRATION_GITHUB_URL",
+      "LOG_HTTP",
+      "NODE_ENV",
+      "NO_PROXY",
+      "PORT",
+      "REDIS_URL",
+      "TEMPLATE_TEST_DATABASE_URL",
+      "http_proxy",
+      "https_proxy",
+      "no_proxy",
+      "npm_package_version"
+    ],
+    "settings_classes": []
+  },
+  "source": {
+    "url": "https://github.com/docmost/docmost/archive/refs/tags/v0.98.1.tar.gz",
+    "ref": ""
+  }
+}
